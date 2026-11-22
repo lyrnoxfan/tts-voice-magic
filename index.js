@@ -5,6 +5,97 @@ let tokenInfo = {
     expiredAt: null
 };
 
+// ---- /v1/audio/speech 访问控制（F10） ----
+// 该端点是公开免费工具，但之前任何人都能无限制直调，属于资源滥用面。
+// 规则：
+//  1. 服务端调用：Authorization: Bearer <TTS_API_KEY>（Worker Secret）
+//  2. 浏览器调用：Origin / Referer 必须是我们自己的两个前端页面
+//     （tts.lyrnox.com 本站、ts.lyrnox.com 瑶台秘语）
+//  3. 按 IP 限额：每分钟最多 10 次、累计 20000 字符（KV 计数，跨实例生效）
+//  4. 单次文本上限 5000 字符
+// 不满足 1/2 的直接调用一律 401；超限 429。
+const ALLOWED_ORIGINS = new Set([
+    'https://tts.lyrnox.com',
+    'https://ts.lyrnox.com',
+]);
+const MAX_REQUESTS_PER_MINUTE = 10;
+const MAX_CHARS_PER_MINUTE = 20000;
+const MAX_INPUT_CHARS = 5000;
+
+// 进程内兜底限额（KV 未绑定时用，单实例内有效）
+const memoryQuota = new Map();
+
+function timingSafeEqual(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string') return false;
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) {
+        diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    }
+    return diff === 0;
+}
+
+function getClientIp(request) {
+    return (
+        request.headers.get('cf-connecting-ip') ||
+        (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() ||
+        'unknown'
+    );
+}
+
+function isAllowedOrigin(request) {
+    const origin = request.headers.get('Origin');
+    if (origin && ALLOWED_ORIGINS.has(origin.trim())) return true;
+    const referer = request.headers.get('Referer');
+    if (referer) {
+        try {
+            if (ALLOWED_ORIGINS.has(new URL(referer).origin)) return true;
+        } catch (_) {
+            // 非法 Referer 按不通过处理
+        }
+    }
+    return false;
+}
+
+function quotaKey(ip) {
+    const minute = new Date().toISOString().slice(0, 16); // YYYY-MM-DDTHH:MM
+    return `rl:${ip}:${minute}`;
+}
+
+async function checkQuota(env, ip, chars) {
+    const key = quotaKey(ip);
+    if (env && env.TTS_RATE_LIMIT) {
+        try {
+            const raw = await env.TTS_RATE_LIMIT.get(key);
+            const state = raw ? JSON.parse(raw) : { n: 0, chars: 0 };
+            if (state.n >= MAX_REQUESTS_PER_MINUTE) return false;
+            if (state.chars + chars > MAX_CHARS_PER_MINUTE) return false;
+            state.n += 1;
+            state.chars += chars;
+            await env.TTS_RATE_LIMIT.put(key, JSON.stringify(state), { expirationTtl: 120 });
+            return true;
+        } catch (e) {
+            console.error('KV 限额检查失败，退回内存限额:', e);
+        }
+    }
+    const state = memoryQuota.get(key) || { n: 0, chars: 0 };
+    if (state.n >= MAX_REQUESTS_PER_MINUTE) return false;
+    if (state.chars + chars > MAX_CHARS_PER_MINUTE) return false;
+    state.n += 1;
+    state.chars += chars;
+    memoryQuota.set(key, state);
+    return true;
+}
+
+function unauthorized(message) {
+    return new Response(JSON.stringify({
+        error: { message, type: 'auth_error', param: null, code: 'unauthorized' },
+    }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json', ...makeCORSHeaders() },
+    });
+}
+
 // HTML 页面模板
 const HTML_PAGE = `
 <!DOCTYPE html>
@@ -620,11 +711,11 @@ const HTML_PAGE = `
 
 export default {
     async fetch(request, env, ctx) {
-        return handleRequest(request);
+        return handleRequest(request, env);
     }
 };
 
-async function handleRequest(request) {
+async function handleRequest(request, env) {
     if (request.method === "OPTIONS") {
         return handleOptions(request);
     }
@@ -646,6 +737,14 @@ async function handleRequest(request) {
     }
 
     if (path === "/v1/audio/speech") {
+        // 访问控制：服务端 Bearer 或本站/合作页 Origin，二者至少满足其一
+        const authHeader = request.headers.get('Authorization') || '';
+        const apiKey = env && env.TTS_API_KEY;
+        const bearerOk = apiKey && authHeader.startsWith('Bearer ') &&
+            timingSafeEqual(authHeader.slice(7), apiKey);
+        if (!bearerOk && !isAllowedOrigin(request)) {
+            return unauthorized('unauthorized: browser calls must come from tts.lyrnox.com or ts.lyrnox.com; server calls need a valid Bearer API key');
+        }
         try {
             const requestBody = await request.json();
             const {
@@ -656,6 +755,16 @@ async function handleRequest(request) {
                 pitch = '0',
                 style = "general"
             } = requestBody;
+
+            if (typeof input !== 'string' || !input.trim()) {
+                return new Response(JSON.stringify({ error: { message: "input is required", type: "invalid_request", param: "input", code: "invalid_input" } }), { status: 400, headers: { "Content-Type": "application/json", ...makeCORSHeaders() } });
+            }
+            if (input.length > MAX_INPUT_CHARS) {
+                return new Response(JSON.stringify({ error: { message: "input too long, max 5000 chars", type: "invalid_request", param: "input", code: "input_too_long" } }), { status: 400, headers: { "Content-Type": "application/json", ...makeCORSHeaders() } });
+            }
+            if (!(await checkQuota(env, getClientIp(request), input.length))) {
+                return new Response(JSON.stringify({ error: { message: "rate limit exceeded, try again next minute", type: "rate_limit", param: null, code: "rate_limited" } }), { status: 429, headers: { "Content-Type": "application/json", ...makeCORSHeaders() } });
+            }
 
             let rate = parseInt(String((parseFloat(speed) - 1.0) * 100));
             let numVolume = parseInt(String(parseFloat(volume) * 100));

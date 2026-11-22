@@ -29,3 +29,7 @@ name = "tts-voice-magic-staging"
 [triggers]
 crons = []
 
+# 限额计数 KV（F10：按 IP 每分钟 10 次 / 20000 字符）
+[[kv_namespaces]]
+binding = "TTS_RATE_LIMIT"
+id = "b8cd070d718a42538fa1fa1109eea36e"
