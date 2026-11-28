@@ -913,6 +913,15 @@ async function getAudioChunk(text, voiceName, rate, pitch, volume, style, output
 
 }
 
+// 转义 SSML 文本中的 XML 特殊字符，否则包含 & / < / > 的文本会让
+// Edge TTS 返回 400（空响应体），导致整段语音合成失败。
+function escapeXml(value) {
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+}
+
 function getSsml(text, voiceName, rate, pitch, volume, style, slien = 0) {
     let slien_str = '';
     if (slien > 0) {
@@ -921,7 +930,7 @@ function getSsml(text, voiceName, rate, pitch, volume, style, slien = 0) {
     return `<speak xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="http://www.w3.org/2001/mstts" version="1.0" xml:lang="zh-CN"> 
                 <voice name="${voiceName}"> 
                     <mstts:express-as style="${style}"  styledegree="2.0" role="default" > 
-                        <prosody rate="${rate}" pitch="${pitch}" volume="${volume}">${text}</prosody> 
+                        <prosody rate="${rate}" pitch="${pitch}" volume="${volume}">${escapeXml(text)}</prosody> 
                     </mstts:express-as> 
                     ${slien_str}
                 </voice> 
@@ -962,8 +971,12 @@ async function getEndpoint() {
         }
 
         const data = await response.json();
-        const jwt = data.t.split(".")[1];
-        const decodedJwt = JSON.parse(atob(jwt));
+        // JWT 的 payload 段是 base64url 编码（- / _ 代替 + / ，且无 = 填充），
+        // 直接 atob 会在出现 - 或 _ 时抛 InvalidCharacterError，需先规范化并补齐填充。
+        const payload = data.t.split(".")[1];
+        const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+        const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+        const decodedJwt = JSON.parse(atob(padded));
 
         tokenInfo = {
             endpoint: data,
