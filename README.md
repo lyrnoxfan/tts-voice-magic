@@ -1,60 +1,96 @@
-# 🎙️ 声音魔法师 - 让文字开口说话的神器
+<div align="center">
 
-一个基于 Microsoft Edge TTS 的免费在线语音合成服务，支持 20+ 种中文声音，一键将文字转换为自然流畅的语音。
+# 声音魔法师 · tts-voice-magic
 
-## ✨ 特性
+**把文字变成自然语音的免费在线 TTS 服务，一个 Cloudflare Worker 全部搞定。**
 
-- 🎵 **20+ 种中文声音** - 支持多种音色和风格，包括男声、女声等
-- ⚡ **秒速生成** - 快速生成高质量语音文件
-- 🆓 **完全免费** - 无需注册，无使用限制
-- 📱 **响应式设计** - 完美适配桌面端和移动端
-- 🎛️ **丰富参数** - 支持语速、音调、语音风格等多种调节
-- 📥 **支持下载** - 生成的音频可直接下载为 MP3 格式
-- 🔗 **API 兼容** - 兼容 OpenAI TTS API 格式
+[![Language](https://img.shields.io/badge/language-JavaScript-F7DF1E?logo=javascript&logoColor=black)](https://developer.mozilla.org/docs/Web/JavaScript)
+[![Platform](https://img.shields.io/badge/platform-Cloudflare%20Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-## 🚀 一键部署
+</div>
 
-### 点击按钮，一键部署到 CloudFlare Workers,
+---
 
-[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/wangwangit/tts)
+## 简介
 
+声音魔法师（tts-voice-magic）是一个部署在 **Cloudflare Workers** 上的轻量文本转语音服务。它把「网页界面」和「HTTP 接口」打包在同一个 Worker 里：访问根路径即可使用可视化的文字转语音页面，同时对外提供兼容 OpenAI TTS 格式的 `/v1/audio/speech` 接口。语音合成基于 **Microsoft Edge TTS** 引擎，支持 20 种中文音色与多种语音风格，无需自建服务器、无需注册即可使用。
 
+## ✨ 功能特性
 
-## 🎯 使用方法
+- 🎙️ **20 种中文音色**：13 种女声（晓晓、晓伊、晓辰……）+ 7 种男声（云希、云扬、云健……），覆盖温柔、甜美、沉稳、磁性等多种风格。
+- 🎭 **11 种语音风格**：通用、智能助手、聊天、客服、新闻播报、亲切、平静、愉快、温和、抒情、严肃。
+- 🎛️ **细粒度参数**：支持语速（0.5–2.0）、音调（-50–50）、音量调节。
+- ⏱️ **多段与停顿**：按换行分段合成并自动拼接；行尾可用 `[毫秒数]` 标记插入停顿。
+- 📥 **在线试听与下载**：生成后可直接在页面播放，或下载为 MP3（`audio-24khz-48kbitrate-mono-mp3`）。
+- 🔗 **OpenAI TTS 兼容接口**：`POST /v1/audio/speech`，返回 `audio/mpeg` 音频流，可接入现有 OpenAI TTS 客户端。
+- 📱 **响应式界面**：单文件 HTML/CSS/JS 前端，桌面端与移动端自适应。
+- 🔐 **内置访问控制与限额**：服务端 Bearer 密钥或来源白名单校验，按 IP 限流。
 
-### 网页界面使用
+## 🧱 技术栈 / 架构
 
-1. 访问部署后的 Worker 域名
-2. 在文本框中输入要转换的文字
-3. 选择喜欢的语音、语速、音调等参数
-4. 点击"开始生成语音"按钮
-5. 播放生成的音频或下载 MP3 文件
+| 层 | 说明 |
+|----|------|
+| 运行时 | Cloudflare Workers（`nodejs_compat`，兼容日期 `2024-01-15`） |
+| 语言 | JavaScript（入口 `index.js`） |
+| 语音引擎 | Microsoft Edge TTS（SSML 请求 + 返回 MP3） |
+| 前端 | 内嵌 HTML5 + CSS3 + 原生 JavaScript，无构建步骤 |
+| 限流存储 | Cloudflare KV（绑定 `TTS_RATE_LIMIT`，失败时回退进程内计数） |
+| 配置 | `wrangler.toml` |
 
-### API 调用
+> 请求链路：页面/客户端 → Worker `fetch` → 校验来源或 Bearer 密钥 → 按 IP 检查配额 → 调用 Edge TTS 生成 MP3 → 返回音频。
 
-```javascript
-// 基本调用
-const response = await fetch('https://your-worker.workers.dev/v1/audio/speech', {
-    method: 'POST',
-    headers: {
-        'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-        input: "你好，这是一个测试",
-        voice: "zh-CN-XiaoxiaoNeural",
-        speed: 1.0,
-        pitch: "0",
-        style: "general"
-    })
-});
+## 🚀 快速开始 / 构建
 
-const audioBlob = await response.blob();
-```
+项目为单一 Worker，**无 npm 依赖、无需打包构建**，使用 Cloudflare 官方 CLI `wrangler` 开发与部署。
+
+**环境要求**：Node.js 与 npm；部署到线上需要 Cloudflare 账号。
 
 ```bash
-# cURL 调用
+# 1. 安装 wrangler CLI
+npm install -g wrangler
+
+# 2. 登录 Cloudflare
+wrangler login
+
+# 3. 本地开发（默认 http://localhost:8787）
+wrangler dev
+
+# 4. 部署到 Cloudflare Workers
+wrangler deploy
+```
+
+**配置密钥与 KV（可选，用于启用访问控制与跨实例限流）**：
+
+```bash
+# 设置服务端调用密钥（对应 index.js 中的 env.TTS_API_KEY）
+wrangler secret put TTS_API_KEY
+
+# 若尚未绑定 KV，可创建命名空间并把返回的 id 填入 wrangler.toml 的 TTS_RATE_LIMIT
+wrangler kv namespace create TTS_RATE_LIMIT
+```
+
+## 📡 API 使用
+
+`POST /v1/audio/speech`
+
+**访问控制**：浏览器调用需来自白名单 Origin/Referer（默认 `tts.lyrnox.com`、`ts.lyrnox.com`）；服务端调用需携带 `Authorization: Bearer <TTS_API_KEY>`。不满足返回 `401`，超出限额返回 `429`。
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `input` | string | — | 要合成的文本（必填，单次上限 5000 字符） |
+| `voice` | string | `zh-CN-XiaoxiaoNeural` | 音色 |
+| `speed` | number | `1.0` | 语速（0.5–2.0） |
+| `pitch` | string | `"0"` | 音调（-50–50，单位 Hz） |
+| `volume` | string | `"0"` | 音量 |
+| `style` | string | `"general"` | 语音风格 |
+
+**限额**：默认每 IP 每分钟最多 10 次请求、累计 20000 字符（KV 计数，跨实例生效）。
+
+```bash
 curl -X POST "https://your-worker.workers.dev/v1/audio/speech" \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TTS_API_KEY" \
   -d '{
     "input": "你好，这是一个测试",
     "voice": "zh-CN-XiaoxiaoNeural",
@@ -65,129 +101,26 @@ curl -X POST "https://your-worker.workers.dev/v1/audio/speech" \
   --output speech.mp3
 ```
 
-## 🎨 支持的语音
-
-### 女声
-- `zh-CN-XiaoxiaoNeural` - 晓晓 (温柔)
-- `zh-CN-XiaoyiNeural` - 晓伊 (甜美)
-- `zh-CN-XiaochenNeural` - 晓辰 (知性)
-- `zh-CN-XiaohanNeural` - 晓涵 (优雅)
-- `zh-CN-XiaomengNeural` - 晓梦 (梦幻)
-- `zh-CN-XiaomoNeural` - 晓墨 (文艺)
-- `zh-CN-XiaoqiuNeural` - 晓秋 (成熟)
-- `zh-CN-XiaoruiNeural` - 晓睿 (智慧)
-- `zh-CN-XiaoshuangNeural` - 晓双 (活泼)
-- `zh-CN-XiaoxuanNeural` - 晓萱 (清新)
-- `zh-CN-XiaoyanNeural` - 晓颜 (柔美)
-- `zh-CN-XiaoyouNeural` - 晓悠 (悠扬)
-- `zh-CN-XiaozhenNeural` - 晓甄 (端庄)
-
-### 男声
-- `zh-CN-YunxiNeural` - 云希 (清朗)
-- `zh-CN-YunyangNeural` - 云扬 (阳光)
-- `zh-CN-YunjianNeural` - 云健 (稳重)
-- `zh-CN-YunfengNeural` - 云枫 (磁性)
-- `zh-CN-YunhaoNeural` - 云皓 (豪迈)
-- `zh-CN-YunxiaNeural` - 云夏 (热情)
-- `zh-CN-YunyeNeural` - 云野 (野性)
-- `zh-CN-YunzeNeural` - 云泽 (深沉)
-
-## ⚙️ API 参数
-
-| 参数 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `input` | string | - | 要转换的文本内容（必填） |
-| `voice` | string | `zh-CN-XiaoxiaoNeural` | 语音选择 |
-| `speed` | number | `1.0` | 语速 (0.5-2.0) |
-| `pitch` | string | `"0"` | 音调 (-50 到 50) |
-| `style` | string | `"general"` | 语音风格 |
-| `volume` | string | `"0"` | 音量调节 |
-
-### 支持的语音风格
-
-- `general` - 通用风格
-- `assistant` - 智能助手
-- `chat` - 聊天对话
-- `customerservice` - 客服专业
-- `newscast` - 新闻播报
-- `affectionate` - 亲切温暖
-- `calm` - 平静舒缓
-- `cheerful` - 愉快欢乐
-- `gentle` - 温和柔美
-- `lyrical` - 抒情诗意
-- `serious` - 严肃正式
-
-## 🛠️ 技术架构
-
-- **前端**: 现代化 HTML5 + CSS3 + JavaScript
-- **后端**: Cloudflare Workers
-- **语音引擎**: Microsoft Edge TTS
-- **设计系统**: CSS 变量 + 响应式布局
-- **API**: RESTful API，兼容 OpenAI TTS 格式
-
-## 🎨 设计特色
-
-- **现代化 UI**: 采用简洁的卡片式设计
-- **响应式布局**: 完美适配各种设备尺寸
-- **无渐变设计**: 使用纯色设计，更加专业
-- **微交互**: 丰富的悬停效果和动画
-- **可访问性**: 支持键盘导航和屏幕阅读器
-
-## 📱 移动端优化
-
-- 触摸友好的按钮尺寸
-- 移动端专用布局适配
-- 手势支持
-- 性能优化
-
-## 🔧 开发
-
-### 本地开发
-
-```bash
-# 克隆项目
-git clone <your-repo>
-
-# 安装 Wrangler CLI
-npm install -g wrangler
-
-# 本地开发
-wrangler dev
-```
-
-### 项目结构
+## 📂 目录结构
 
 ```
-├── index.js          # 主要代码文件
-├── README.md         # 项目文档
-└── wrangler.toml     # Cloudflare Workers 配置
+.
+├── index.js        # Worker 入口：内嵌页面模板 + Edge TTS 合成与 API 逻辑
+├── wrangler.toml   # Cloudflare Workers 配置（入口、兼容性、KV 限额绑定）
+├── LICENSE         # MIT 许可证
+└── README.md       # 项目说明
 ```
 
-## 🤝 贡献
+## 📄 许可 / 致谢
 
-欢迎提交 Issue 和 Pull Request！
+本项目采用 **MIT License** 发布，版权归 © 2025 一只会飞的旺旺 所有，详见 [LICENSE](LICENSE)。
 
-## 📄 许可证
+致谢：
 
-MIT License
-
-## 🙏 致谢
-
-- Microsoft Edge TTS 提供语音合成服务
-- Cloudflare Workers 提供无服务器计算平台
-- 参考项目: https://github.com/pyvideotrans/tts-pyvideotrans2
-
-## 📞 联系我们
-
-关注公众号「一只会飞的旺旺」获取更多 AI 工具和技术分享：
-
-- 最新 AI 工具推荐和使用教程
-- 前沿技术解析和实战案例  
-- 独家资源和工具源码分享
-- 技术问题答疑和交流社群
+- **Microsoft Edge TTS** —— 提供语音合成能力
+- **Cloudflare Workers** —— 提供无服务器运行平台
+- 参考项目：[pyvideotrans/tts-pyvideotrans2](https://github.com/pyvideotrans/tts-pyvideotrans2)
 
 ---
 
-
 **让文字开口说话，让创意更有声音！** 🎵
-
